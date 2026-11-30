@@ -15,7 +15,8 @@ This module adds a versioned, auditable RTP configuration workflow to the existi
 2. Draft is immutable by version number; corrections create a new version.
 3. Creator submits the draft. Submission hashes the exact profile/version/target/mode/math-config/engine-version snapshot.
 4. A separate Owner reviews the version. Self-approval is rejected.
-5. A trusted math-engine worker creates a run through `GameRtpGovernanceService::createSimulationRun()` and records its completed metrics through `completeSimulation()`. The service recomputes observed RTP from total payout / total bet and binds the result to the submitted configuration hash.\n6. Approval requires a completed simulation whose configuration hash exactly matches the submitted version.
+5. A trusted math-engine worker creates a run through `GameRtpGovernanceService::createSimulationRun()` and records its completed metrics through `completeSimulation()`. The service recomputes observed RTP from total payout / total bet and binds the result to the submitted configuration hash.
+6. Approval requires a completed simulation whose configuration hash exactly matches the submitted version.
 6. Audit events are append-only at application level and linked with SHA-256 previous/event hashes.
 7. No live activation endpoint exists. The mode is fixed to simulation.
 
