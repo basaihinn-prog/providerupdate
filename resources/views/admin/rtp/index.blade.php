@@ -61,13 +61,41 @@
                                     <button class="btn btn-sm btn-outline-primary">Submit</button>
                                 </form>
                             @endif
-                            @if(in_array($version->status, ['draft','submitted']))
+                            @if($version->status === 'submitted')
                                 <form method="POST" action="{{ route('admin.rtp.simulate', $version->id) }}">@csrf
                                     <button class="btn btn-sm btn-outline-secondary">Run simulation</button>
                                 </form>
                             @endif
                         </td>
                     </tr>
+                    @foreach(($simulations->get($version->id) ?? collect()) as $simulation)
+                        <tr class="table-light">
+                            <td colspan="6">
+                                <strong>Simulation #{{ $simulation->id }}</strong>
+                                — {{ number_format($simulation->completed_spins) }} / {{ number_format($simulation->requested_spins) }} spins
+                                — Status: {{ ucfirst($simulation->status) }}
+                                — Observed RTP: {{ $simulation->observed_rtp_percent !== null ? number_format($simulation->observed_rtp_percent, 4).'%' : '—' }}
+                                @if($simulation->status === 'completed' && $version->status === 'submitted')
+                                    <form method="POST" action="{{ route('admin.rtp.decide', $version->id) }}" class="row g-2 mt-2">
+                                        @csrf
+                                        <input type="hidden" name="simulation_id" value="{{ $simulation->id }}">
+                                        <div class="col-md-2">
+                                            <select class="form-select form-select-sm" name="decision" required>
+                                                <option value="approved">Approve</option>
+                                                <option value="rejected">Reject</option>
+                                            </select>
+                                        </div>
+                                        <div class="col-md-7">
+                                            <input class="form-control form-control-sm" name="reason" minlength="10" maxlength="1000" placeholder="Review reason" required>
+                                        </div>
+                                        <div class="col-md-3">
+                                            <button class="btn btn-sm btn-success" type="submit">Record decision</button>
+                                        </div>
+                                    </form>
+                                @endif
+                            </td>
+                        </tr>
+                    @endforeach
                 @empty
                     <tr><td colspan="6" class="text-center text-muted">No RTP versions created.</td></tr>
                 @endforelse
