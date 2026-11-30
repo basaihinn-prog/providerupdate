@@ -299,6 +299,15 @@
                                         <p>GameLogCleanup</p>
                                     </a>
                                 </li>
+                                @if(auth()->user()->type == 10)
+                                <li class="nav-item">
+                                    <a href="{{ route('admin.rtp.index') }}"
+                                        class="nav-link {{ str_starts_with(Route::currentRouteName(), 'admin.rtp.') ? 'active' : '' }}">
+                                        <i class="far fa-circle nav-icon"></i>
+                                        <p>Dragon Fortune RTP</p>
+                                    </a>
+                                </li>
+                                @endif
                                 @endif
                             </ul>
                         </li>
