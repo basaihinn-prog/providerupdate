@@ -9,6 +9,7 @@ use App\Http\Controllers\Admin\BannerTextController;
 use App\Http\Controllers\Admin\ContactController;
 use App\Http\Controllers\Admin\DepositRequestController;
 use App\Http\Controllers\Admin\GameListController;
+use App\Http\Controllers\Admin\GameRtpController;
 use App\Http\Controllers\Admin\LocalWagerController;
 use App\Http\Controllers\Admin\MasterController;
 use App\Http\Controllers\Admin\PaymentTypeController;
@@ -34,6 +35,16 @@ Route::group([
     'as' => 'admin.',
     'middleware' => ['auth', 'checkBanned'],
 ], function () {
+
+    // Dragon Fortune 1024 RTP governance (Owner-only checks are enforced in the controller).
+    Route::prefix('rtp')->name('rtp.')->group(function () {
+        Route::get('/dragon-fortune-1024', [GameRtpController::class, 'index'])->name('index');
+        Route::post('/dragon-fortune-1024/versions', [GameRtpController::class, 'store'])->name('store');
+        Route::post('/versions/{version}/submit', [GameRtpController::class, 'submit'])->whereNumber('version')->name('submit');
+        Route::post('/versions/{version}/simulate', [GameRtpController::class, 'simulate'])->whereNumber('version')->name('simulate');
+        Route::post('/versions/{version}/decision', [GameRtpController::class, 'decide'])->whereNumber('version')->name('decide');
+        Route::get('/dragon-fortune-1024/audit', [GameRtpController::class, 'audit'])->name('audit');
+    });
 
     // Role-based Dashboard
     Route::get('/', [App\Http\Controllers\Admin\DashboardController::class, 'index'])->name('home');
