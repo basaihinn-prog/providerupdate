@@ -9,6 +9,7 @@ use App\Http\Controllers\Admin\BannerTextController;
 use App\Http\Controllers\Admin\ContactController;
 use App\Http\Controllers\Admin\DepositRequestController;
 use App\Http\Controllers\Admin\GameListController;
+use App\Http\Controllers\Admin\GameRtpController;
 use App\Http\Controllers\Admin\LocalWagerController;
 use App\Http\Controllers\Admin\MasterController;
 use App\Http\Controllers\Admin\PaymentTypeController;
