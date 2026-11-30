@@ -80,7 +80,7 @@ return new class extends Migration
             $table->uuid('event_uuid')->unique();
             $table->string('game_key', 100)->index();
             $table->unsignedBigInteger('version_id')->nullable()->index();
-            $table->foreignId('actor_id')->nullable()->constrained('users')->nullOnDelete();
+            // Preserve the original actor ID even if the user account is later deleted.\n            $table->unsignedBigInteger('actor_id')->nullable();
             $table->string('event_type', 80);
             $table->json('event_payload');
             $table->char('previous_hash', 64)->nullable();
