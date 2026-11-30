@@ -2,8 +2,10 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Contracts\GameRtpSimulationEngine;
 use App\Enums\UserType;
 use App\Http\Controllers\Controller;
+use App\Jobs\RunGameRtpSimulation;
 use App\Services\GameRtpGovernanceService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -22,7 +24,10 @@ class GameRtpController extends Controller
             ->orderByDesc('v.version_no')
             ->paginate(20);
 
-        $versionIds = $versions->getCollection()->pluck('id')->all();\n        $simulations = empty($versionIds) ? collect() : DB::table('game_rtp_simulations')->whereIn('version_id', $versionIds)->orderByDesc('id')->get()->groupBy('version_id');\n\n        return view('admin.rtp.index', compact('versions', 'simulations'));
+        $versionIds = $versions->getCollection()->pluck('id')->all();
+        $simulations = empty($versionIds) ? collect() : DB::table('game_rtp_simulations')->whereIn('version_id', $versionIds)->orderByDesc('id')->get()->groupBy('version_id');
+
+        return view('admin.rtp.index', compact('versions', 'simulations'));
     }
 
     public function store(Request $request, GameRtpGovernanceService $service)
@@ -40,7 +45,8 @@ class GameRtpController extends Controller
             [
                 'math_profile' => 'dragon-fortune-1024',
                 'math_config_source' => 'not-yet-bound',
-                'simulation_only' => true,\n                'engine_version' => config('game_rtp.dragon_fortune_engine_version', 'unbound'),
+                'simulation_only' => true,
+                'engine_version' => config('game_rtp.dragon_fortune_engine_version', 'unbound'),
             ]
         );
 
