@@ -95,6 +95,11 @@ class GameRtpController extends Controller
                 'simulation' => 'Simulation unavailable: register a verified Dragon Fortune 1024 math engine adapter and set DRAGON_FORTUNE_MATH_ENGINE_VERSION first.',
             ]);
         }
+        if (config('queue.default') === 'sync') {
+            return back()->withErrors([
+                'simulation' => 'Simulation requires an asynchronous queue worker. Configure QUEUE_CONNECTION=redis (recommended) or database before starting large simulation runs.',
+            ]);
+        }
 
         try {
             $spins = (int) config('game_rtp.dragon_fortune_simulation_spins', 1000000);
