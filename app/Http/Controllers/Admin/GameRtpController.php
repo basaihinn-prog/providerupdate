@@ -29,7 +29,7 @@ class GameRtpController extends Controller
     {
         $this->authorizeOwner($request);
         $data = $request->validate([
-            'target_rtp_percent' => ['required', 'numeric', 'between:90,98'],
+            'target_rtp_percent' => ['required', 'numeric', 'between:90,98', 'regex:/^\\d{2}(?:\\.\\d{1,2})?$/'],
             'reason' => ['required', 'string', 'min:10', 'max:500'],
         ]);
 
