@@ -75,16 +75,7 @@ class GameRtpGovernanceService
                 throw new RuntimeException('Only the version creator can submit this draft.');
             }
 
-            $mathConfig = json_decode($version->math_config, true, 512, JSON_THROW_ON_ERROR);
-            $snapshot = [
-                'profile_id' => (int) $version->profile_id,
-                'version_no' => (int) $version->version_no,
-                'target_rtp_bps' => (int) $version->target_rtp_bps,
-                'mode' => $version->mode,
-                'math_config' => $mathConfig,
-                'engine_version' => $version->engine_version,
-            ];
-            $configHash = hash('sha256', json_encode($snapshot, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
+            $configHash = $this->calculateVersionHash($version);
 
             DB::table('game_rtp_versions')->where('id', $versionId)->update([
                 'status' => 'submitted',
@@ -122,7 +113,7 @@ class GameRtpGovernanceService
                 ->where('status', 'completed')
                 ->first();
 
-            if (!$simulation || !hash_equals((string) $version->config_hash, (string) $simulation->config_hash)) {
+            if (!$simulation || !$simulation->result_hash\n                || !hash_equals((string) $version->config_hash, (string) $simulation->config_hash)\n                || !hash_equals((string) $version->config_hash, $this->calculateVersionHash($version))) {
                 throw new RuntimeException('A completed simulation for this exact configuration is required.');
             }
 
@@ -218,7 +209,7 @@ class GameRtpGovernanceService
             $completedSpins = (int) ($metrics['completed_spins'] ?? 0);
             $totalBet = (float) ($metrics['total_bet'] ?? 0);
             $totalPayout = (float) ($metrics['total_gross_payout'] ?? 0);
-            if ($completedSpins !== (int) $run->requested_spins || $totalBet <= 0 || $totalPayout < 0) {
+            if ($completedSpins !== (int) $run->requested_spins || !is_finite($totalBet) || !is_finite($totalPayout) || $totalBet <= 0 || $totalPayout < 0) {
                 throw new RuntimeException('Simulation metrics are incomplete or invalid.');
             }
 
@@ -263,6 +254,20 @@ class GameRtpGovernanceService
 
             return DB::table('game_rtp_simulations')->where('id', $run->id)->first();
         }, 3);
+    }
+
+    private function calculateVersionHash(object $version): string
+    {
+        $snapshot = [
+            'profile_id' => (int) $version->profile_id,
+            'version_no' => (int) $version->version_no,
+            'target_rtp_bps' => (int) $version->target_rtp_bps,
+            'mode' => (string) $version->mode,
+            'math_config' => json_decode($version->math_config, true, 512, JSON_THROW_ON_ERROR),
+            'engine_version' => (string) $version->engine_version,
+        ];
+
+        return hash('sha256', json_encode($snapshot, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
     }
 
     public function appendAudit(string $gameKey, ?int $versionId, ?int $actorId, string $eventType, array $payload): void
