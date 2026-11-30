@@ -55,3 +55,9 @@ The governance service exposes internal methods for a trusted worker:
 
 The worker must call these only after executing the actual immutable math configuration. It must report the exact requested spin count, positive total bet, non-negative gross payout and the same engine/configuration version. The service derives observed RTP and hashes the result. No HTTP endpoint accepts arbitrary simulation metrics.
 
+
+## Queue and environment
+- `DRAGON_FORTUNE_MATH_ENGINE_VERSION` must identify the registered adapter's exact immutable math build. Keep it `unbound` until that adapter exists.
+- `DRAGON_FORTUNE_SIMULATION_SPINS` defaults to 100,000,000 to match the requested validation run.
+- Use an asynchronous queue (`QUEUE_CONNECTION=redis` recommended) and a supervised Laravel queue worker. The controller explicitly refuses the `sync` queue so a long simulation cannot block an HTTP worker.
+- The queue job claims each run with a conditional status transition, uses one attempt, and fails closed on engine/configuration mismatch.
