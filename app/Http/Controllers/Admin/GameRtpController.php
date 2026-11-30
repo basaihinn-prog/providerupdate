@@ -22,7 +22,7 @@ class GameRtpController extends Controller
             ->orderByDesc('v.version_no')
             ->paginate(20);
 
-        return view('admin.rtp.index', compact('versions'));
+        $versionIds = $versions->getCollection()->pluck('id')->all();\n        $simulations = empty($versionIds) ? collect() : DB::table('game_rtp_simulations')->whereIn('version_id', $versionIds)->orderByDesc('id')->get()->groupBy('version_id');\n\n        return view('admin.rtp.index', compact('versions', 'simulations'));
     }
 
     public function store(Request $request, GameRtpGovernanceService $service)
@@ -40,7 +40,7 @@ class GameRtpController extends Controller
             [
                 'math_profile' => 'dragon-fortune-1024',
                 'math_config_source' => 'not-yet-bound',
-                'simulation_only' => true,
+                'simulation_only' => true,\n                'engine_version' => config('game_rtp.dragon_fortune_engine_version', 'unbound'),
             ]
         );
 
@@ -77,17 +77,28 @@ class GameRtpController extends Controller
         return back()->with('success', 'Review decision recorded.');
     }
 
-    public function simulate(Request $request, int $version)
+    public function simulate(Request $request, int $version, GameRtpGovernanceService $service)
     {
         $this->authorizeOwner($request);
         $exists = DB::table('game_rtp_versions')->where('id', $version)->where('mode', 'simulation')->exists();
         abort_unless($exists, 404);
 
-        // Fail closed: this repository currently has no Dragon Fortune 1024
-        // reel/paytable math adapter, so never manufacture a simulated RTP.
-        return back()->withErrors([
-            'simulation' => 'Simulation not started: Dragon Fortune 1024 math engine adapter is not present in this repository. Connect the verified reel strips, paytable, wild/scatter, free-spin and multiplier implementation first.',
-        ]);
+        $engineVersion = (string) config('game_rtp.dragon_fortune_engine_version', 'unbound');
+        if ($engineVersion === 'unbound' || !app()->bound(GameRtpSimulationEngine::class)) {
+            return back()->withErrors([
+                'simulation' => 'Simulation unavailable: register a verified Dragon Fortune 1024 math engine adapter and set DRAGON_FORTUNE_MATH_ENGINE_VERSION first.',
+            ]);
+        }
+
+        try {
+            $spins = (int) config('game_rtp.dragon_fortune_simulation_spins', 1000000);
+            $run = $service->createSimulationRun($version, $spins, $engineVersion);
+            RunGameRtpSimulation::dispatch($run->run_uuid);
+        } catch (RuntimeException $e) {
+            throw ValidationException::withMessages(['simulation' => $e->getMessage()]);
+        }
+
+        return back()->with('success', 'Simulation queued: '.$run->run_uuid);
     }
 
     public function audit(Request $request, GameRtpGovernanceService $service)
