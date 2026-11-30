@@ -97,7 +97,7 @@ class GameRtpController extends Controller
         }
         if (config('queue.default') === 'sync') {
             return back()->withErrors([
-                'simulation' => 'Simulation requires an asynchronous queue worker. Configure QUEUE_CONNECTION=redis (recommended) or database before starting large simulation runs.',
+                'simulation' => 'Simulation requires an asynchronous queue worker. Configure QUEUE_CONNECTION=redis and a supervised queue worker before starting large simulation runs.',
             ]);
         }
 
