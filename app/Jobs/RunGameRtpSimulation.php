@@ -32,11 +32,14 @@ class RunGameRtpSimulation implements ShouldQueue
             return;
         }
 
-        DB::table('game_rtp_simulations')->where('id', $run->id)->where('status', 'queued')->update([
+        $claimed = DB::table('game_rtp_simulations')->where('id', $run->id)->where('status', 'queued')->update([
             'status' => 'running',
             'started_at' => now(),
             'updated_at' => now(),
         ]);
+        if ($claimed !== 1) {
+            return;
+        }
 
         try {
             $version = DB::table('game_rtp_versions')->where('id', $run->version_id)->first();
