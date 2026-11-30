@@ -266,6 +266,21 @@ class GameRtpGovernanceService
         }, 3);
     }
 
+    private function canonicalize(array $value): array
+    {
+        foreach ($value as $key => $item) {
+            if (is_array($item)) {
+                $value[$key] = $this->canonicalize($item);
+            }
+        }
+
+        if (!array_is_list($value)) {
+            ksort($value, SORT_STRING);
+        }
+
+        return $value;
+    }
+
     private function calculateVersionHash(object $version): string
     {
         $snapshot = [
@@ -273,7 +288,7 @@ class GameRtpGovernanceService
             'version_no' => (int) $version->version_no,
             'target_rtp_bps' => (int) $version->target_rtp_bps,
             'mode' => (string) $version->mode,
-            'math_config' => json_decode($version->math_config, true, 512, JSON_THROW_ON_ERROR),
+            'math_config' => $this->canonicalize(json_decode($version->math_config, true, 512, JSON_THROW_ON_ERROR)),
             'engine_version' => (string) $version->engine_version,
         ];
 
@@ -287,6 +302,7 @@ class GameRtpGovernanceService
         $previous = DB::table('game_rtp_audit_events')->where('game_key', $gameKey)->orderByDesc('id')->lockForUpdate()->first();
         $previousHash = $previous?->event_hash;
         $eventUuid = (string) Str::uuid();
+        $payload = $this->canonicalize($payload);
         $createdAt = now()->format('Y-m-d H:i:s');
         $canonical = json_encode([
             'event_uuid' => $eventUuid,
@@ -318,7 +334,7 @@ class GameRtpGovernanceService
         $previousHash = null;
         $checked = 0;
         foreach (DB::table('game_rtp_audit_events')->where('game_key', $gameKey)->orderBy('id')->cursor() as $event) {
-            $payload = json_decode($event->event_payload, true, 512, JSON_THROW_ON_ERROR);
+            $payload = $this->canonicalize(json_decode($event->event_payload, true, 512, JSON_THROW_ON_ERROR));
             $canonical = json_encode([
                 'event_uuid' => $event->event_uuid,
                 'game_key' => $event->game_key,
