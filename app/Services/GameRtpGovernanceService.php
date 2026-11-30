@@ -17,22 +17,19 @@ class GameRtpGovernanceService
         }
 
         return DB::transaction(function () use ($actorId, $targetBps, $reason, $mathConfig) {
+            DB::table('game_rtp_profiles')->insertOrIgnore([
+                'game_key' => self::GAME_KEY,
+                'game_name' => 'Dragon Fortune 1024',
+                'currency' => 'USD',
+                'reel_count' => 5,
+                'row_count' => 4,
+                'ways_count' => 1024,
+                'management_mode' => 'simulation',
+                'created_by' => $actorId,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
             $profile = DB::table('game_rtp_profiles')->where('game_key', self::GAME_KEY)->lockForUpdate()->first();
-            if (!$profile) {
-                $profileId = DB::table('game_rtp_profiles')->insertGetId([
-                    'game_key' => self::GAME_KEY,
-                    'game_name' => 'Dragon Fortune 1024',
-                    'currency' => 'USD',
-                    'reel_count' => 5,
-                    'row_count' => 4,
-                    'ways_count' => 1024,
-                    'management_mode' => 'simulation',
-                    'created_by' => $actorId,
-                    'created_at' => now(),
-                    'updated_at' => now(),
-                ]);
-                $profile = DB::table('game_rtp_profiles')->where('id', $profileId)->lockForUpdate()->first();
-            }
 
             $versionNo = ((int) DB::table('game_rtp_versions')->where('profile_id', $profile->id)->max('version_no')) + 1;
             $snapshot = [
@@ -155,6 +152,115 @@ class GameRtpGovernanceService
             ]);
 
             return DB::table('game_rtp_versions')->where('id', $versionId)->first();
+        }, 3);
+    }
+
+    /**
+     * Create a simulation run record for a trusted math-engine worker.
+     * This method does not execute gameplay or touch the player wallet.
+     */
+    public function createSimulationRun(int $versionId, int $requestedSpins, string $engineVersion): object
+    {
+        if ($requestedSpins < 1000 || $requestedSpins > 1000000000) {
+            throw new RuntimeException('Simulation spins must be between 1,000 and 1,000,000,000.');
+        }
+        if ($engineVersion === '' || $engineVersion === 'unbound') {
+            throw new RuntimeException('A concrete, versioned game math engine is required.');
+        }
+
+        return DB::transaction(function () use ($versionId, $requestedSpins, $engineVersion) {
+            $version = DB::table('game_rtp_versions')->where('id', $versionId)->lockForUpdate()->first();
+            if (!$version || $version->status !== 'submitted' || !$version->config_hash) {
+                throw new RuntimeException('Only a submitted, hashed version can be simulated.');
+            }
+
+            $runUuid = (string) Str::uuid();
+            $id = DB::table('game_rtp_simulations')->insertGetId([
+                'version_id' => $versionId,
+                'run_uuid' => $runUuid,
+                'status' => 'queued',
+                'requested_spins' => $requestedSpins,
+                'completed_spins' => 0,
+                'engine_version' => $engineVersion,
+                'config_hash' => $version->config_hash,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+            $this->appendAudit(self::GAME_KEY, $versionId, null, 'RTP_SIMULATION_QUEUED', [
+                'simulation_id' => $id,
+                'run_uuid' => $runUuid,
+                'requested_spins' => $requestedSpins,
+                'engine_version' => $engineVersion,
+                'config_hash' => $version->config_hash,
+            ]);
+
+            return DB::table('game_rtp_simulations')->where('id', $id)->first();
+        }, 3);
+    }
+
+    /**
+     * Trusted worker callback after the real math engine has completed all spins.
+     * RTP is recomputed from totals; caller-supplied RTP is never trusted.
+     */
+    public function completeSimulation(string $runUuid, array $metrics): object
+    {
+        return DB::transaction(function () use ($runUuid, $metrics) {
+            $run = DB::table('game_rtp_simulations')->where('run_uuid', $runUuid)->lockForUpdate()->first();
+            if (!$run || !in_array($run->status, ['queued', 'running'], true)) {
+                throw new RuntimeException('Simulation run not found or already finalized.');
+            }
+            $version = DB::table('game_rtp_versions')->where('id', $run->version_id)->first();
+            if (!$version || !hash_equals((string) $version->config_hash, (string) $run->config_hash)) {
+                throw new RuntimeException('Simulation configuration hash mismatch.');
+            }
+
+            $completedSpins = (int) ($metrics['completed_spins'] ?? 0);
+            $totalBet = (float) ($metrics['total_bet'] ?? 0);
+            $totalPayout = (float) ($metrics['total_gross_payout'] ?? 0);
+            if ($completedSpins !== (int) $run->requested_spins || $totalBet <= 0 || $totalPayout < 0) {
+                throw new RuntimeException('Simulation metrics are incomplete or invalid.');
+            }
+
+            $observedRtp = ($totalPayout / $totalBet) * 100;
+            $report = [
+                'run_uuid' => $runUuid,
+                'version_id' => (int) $run->version_id,
+                'completed_spins' => $completedSpins,
+                'total_bet' => number_format($totalBet, 8, '.', ''),
+                'total_gross_payout' => number_format($totalPayout, 8, '.', ''),
+                'observed_rtp_percent' => number_format($observedRtp, 8, '.', ''),
+                'standard_error_percent' => $metrics['standard_error_percent'] ?? null,
+                'confidence_low_percent' => $metrics['confidence_low_percent'] ?? null,
+                'confidence_high_percent' => $metrics['confidence_high_percent'] ?? null,
+                'engine_version' => $run->engine_version,
+                'config_hash' => $run->config_hash,
+            ];
+            $resultHash = hash('sha256', json_encode($report, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
+
+            DB::table('game_rtp_simulations')->where('id', $run->id)->update([
+                'status' => 'completed',
+                'completed_spins' => $completedSpins,
+                'total_bet' => $report['total_bet'],
+                'total_gross_payout' => $report['total_gross_payout'],
+                'observed_rtp_percent' => $report['observed_rtp_percent'],
+                'standard_error_percent' => $metrics['standard_error_percent'] ?? null,
+                'confidence_low_percent' => $metrics['confidence_low_percent'] ?? null,
+                'confidence_high_percent' => $metrics['confidence_high_percent'] ?? null,
+                'result_hash' => $resultHash,
+                'started_at' => $run->started_at ?? now(),
+                'completed_at' => now(),
+                'updated_at' => now(),
+            ]);
+
+            $this->appendAudit(self::GAME_KEY, (int) $run->version_id, null, 'RTP_SIMULATION_COMPLETED', [
+                'simulation_id' => (int) $run->id,
+                'run_uuid' => $runUuid,
+                'result_hash' => $resultHash,
+                'observed_rtp_percent' => $report['observed_rtp_percent'],
+                'completed_spins' => $completedSpins,
+            ]);
+
+            return DB::table('game_rtp_simulations')->where('id', $run->id)->first();
         }, 3);
     }
 
