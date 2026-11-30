@@ -15,7 +15,7 @@ This module adds a versioned, auditable RTP configuration workflow to the existi
 2. Draft is immutable by version number; corrections create a new version.
 3. Creator submits the draft. Submission hashes the exact profile/version/target/mode/math-config/engine-version snapshot.
 4. A separate Owner reviews the version. Self-approval is rejected.
-5. Approval requires a completed simulation whose configuration hash exactly matches the submitted version.
+5. A trusted math-engine worker creates a run through `GameRtpGovernanceService::createSimulationRun()` and records its completed metrics through `completeSimulation()`. The service recomputes observed RTP from total payout / total bet and binds the result to the submitted configuration hash.\n6. Approval requires a completed simulation whose configuration hash exactly matches the submitted version.
 6. Audit events are append-only at application level and linked with SHA-256 previous/event hashes.
 7. No live activation endpoint exists. The mode is fixed to simulation.
 
@@ -41,3 +41,17 @@ The hash chain detects accidental or unauthorized row edits when verified. Appli
 4. Run `php artisan migrate --pretend` in a staging clone first.
 5. Run the migration in staging, execute tests, verify Owner-only routes and audit-chain verification.
 6. Do not deploy live RTP or game outcome controls. No production migration or deployment is performed by this branch change.
+
+
+## Admin entry point
+- `/admin/rtp/dragon-fortune-1024`
+- `/admin/rtp/dragon-fortune-1024/audit`
+- Both pages and all write actions are restricted to `UserType::Owner` (type 10), independent of the broader agent permission middleware.
+
+## Simulation worker contract
+The governance service exposes internal methods for a trusted worker:
+- `createSimulationRun(versionId, requestedSpins, engineVersion)`
+- `completeSimulation(runUuid, metrics)`
+
+The worker must call these only after executing the actual immutable math configuration. It must report the exact requested spin count, positive total bet, non-negative gross payout and the same engine/configuration version. The service derives observed RTP and hashes the result. No HTTP endpoint accepts arbitrary simulation metrics.
+
