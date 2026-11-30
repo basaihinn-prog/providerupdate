@@ -1,0 +1,108 @@
+<?php
+
+namespace App\Http\Controllers\Admin;
+
+use App\Enums\UserType;
+use App\Http\Controllers\Controller;
+use App\Services\GameRtpGovernanceService;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+use RuntimeException;
+
+class GameRtpController extends Controller
+{
+    public function index(Request $request)
+    {
+        $this->authorizeOwner($request);
+        $versions = DB::table('game_rtp_versions as v')
+            ->join('game_rtp_profiles as p', 'p.id', '=', 'v.profile_id')
+            ->select('v.*', 'p.game_key', 'p.game_name', 'p.currency')
+            ->where('p.game_key', GameRtpGovernanceService::GAME_KEY)
+            ->orderByDesc('v.version_no')
+            ->paginate(20);
+
+        return view('admin.rtp.index', compact('versions'));
+    }
+
+    public function store(Request $request, GameRtpGovernanceService $service)
+    {
+        $this->authorizeOwner($request);
+        $data = $request->validate([
+            'target_rtp_percent' => ['required', 'numeric', 'between:90,98'],
+            'reason' => ['required', 'string', 'min:10', 'max:500'],
+        ]);
+
+        $version = $service->createDraft(
+            (int) $request->user()->id,
+            (int) round(((float) $data['target_rtp_percent']) * 100),
+            $data['reason'],
+            [
+                'math_profile' => 'dragon-fortune-1024',
+                'math_config_source' => 'not-yet-bound',
+                'simulation_only' => true,
+            ]
+        );
+
+        return redirect()->route('admin.rtp.index')->with('success', 'RTP draft v'.$version->version_no.' created. Simulation is not yet available until the game math adapter is connected.');
+    }
+
+    public function submit(Request $request, int $version, GameRtpGovernanceService $service)
+    {
+        $this->authorizeOwner($request);
+        try {
+            $service->submit($version, (int) $request->user()->id);
+        } catch (RuntimeException $e) {
+            throw ValidationException::withMessages(['version' => $e->getMessage()]);
+        }
+
+        return back()->with('success', 'Version submitted for independent review.');
+    }
+
+    public function decide(Request $request, int $version, GameRtpGovernanceService $service)
+    {
+        $this->authorizeOwner($request);
+        $data = $request->validate([
+            'simulation_id' => ['required', 'integer', 'min:1'],
+            'decision' => ['required', 'in:approved,rejected'],
+            'reason' => ['required', 'string', 'min:10', 'max:1000'],
+        ]);
+
+        try {
+            $service->decide($version, (int) $data['simulation_id'], (int) $request->user()->id, $data['decision'], $data['reason']);
+        } catch (RuntimeException $e) {
+            throw ValidationException::withMessages(['approval' => $e->getMessage()]);
+        }
+
+        return back()->with('success', 'Review decision recorded.');
+    }
+
+    public function simulate(Request $request, int $version)
+    {
+        $this->authorizeOwner($request);
+        $exists = DB::table('game_rtp_versions')->where('id', $version)->where('mode', 'simulation')->exists();
+        abort_unless($exists, 404);
+
+        // Fail closed: this repository currently has no Dragon Fortune 1024
+        // reel/paytable math adapter, so never manufacture a simulated RTP.
+        return back()->withErrors([
+            'simulation' => 'Simulation not started: Dragon Fortune 1024 math engine adapter is not present in this repository. Connect the verified reel strips, paytable, wild/scatter, free-spin and multiplier implementation first.',
+        ]);
+    }
+
+    public function audit(Request $request, GameRtpGovernanceService $service)
+    {
+        $this->authorizeOwner($request);
+        $events = DB::table('game_rtp_audit_events')
+            ->where('game_key', GameRtpGovernanceService::GAME_KEY)
+            ->orderByDesc('id')->paginate(50);
+        $verification = $service->verifyAuditChain(GameRtpGovernanceService::GAME_KEY);
+
+        return view('admin.rtp.audit', compact('events', 'verification'));
+    }
+
+    private function authorizeOwner(Request $request): void
+    {
+        abort_unless($request->user() && (int) $request->user()->type === UserType::Owner->value, 403);
+    }
+}
