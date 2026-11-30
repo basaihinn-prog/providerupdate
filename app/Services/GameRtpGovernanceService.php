@@ -219,7 +219,16 @@ class GameRtpGovernanceService
             $completedSpins = (int) ($metrics['completed_spins'] ?? 0);
             $totalBet = (float) ($metrics['total_bet'] ?? 0);
             $totalPayout = (float) ($metrics['total_gross_payout'] ?? 0);
-            if ($completedSpins !== (int) $run->requested_spins || !is_finite($totalBet) || !is_finite($totalPayout) || $totalBet <= 0 || $totalPayout < 0) {
+            $standardError = isset($metrics['standard_error_percent']) ? (float) $metrics['standard_error_percent'] : null;
+            $confidenceLow = isset($metrics['confidence_low_percent']) ? (float) $metrics['confidence_low_percent'] : null;
+            $confidenceHigh = isset($metrics['confidence_high_percent']) ? (float) $metrics['confidence_high_percent'] : null;
+
+            if ($completedSpins !== (int) $run->requested_spins || !is_finite($totalBet) || !is_finite($totalPayout)
+                || $totalBet <= 0 || $totalPayout < 0
+                || ($standardError !== null && (!is_finite($standardError) || $standardError < 0))
+                || ($confidenceLow !== null && !is_finite($confidenceLow))
+                || ($confidenceHigh !== null && !is_finite($confidenceHigh))
+                || ($confidenceLow !== null && $confidenceHigh !== null && $confidenceLow > $confidenceHigh)) {
                 throw new RuntimeException('Simulation metrics are incomplete or invalid.');
             }
 
@@ -231,9 +240,9 @@ class GameRtpGovernanceService
                 'total_bet' => number_format($totalBet, 8, '.', ''),
                 'total_gross_payout' => number_format($totalPayout, 8, '.', ''),
                 'observed_rtp_percent' => number_format($observedRtp, 8, '.', ''),
-                'standard_error_percent' => $metrics['standard_error_percent'] ?? null,
-                'confidence_low_percent' => $metrics['confidence_low_percent'] ?? null,
-                'confidence_high_percent' => $metrics['confidence_high_percent'] ?? null,
+                'standard_error_percent' => $standardError,
+                'confidence_low_percent' => $confidenceLow,
+                'confidence_high_percent' => $confidenceHigh,
                 'engine_version' => $run->engine_version,
                 'config_hash' => $run->config_hash,
             ];
