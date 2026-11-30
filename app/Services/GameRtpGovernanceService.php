@@ -32,12 +32,13 @@ class GameRtpGovernanceService
             $profile = DB::table('game_rtp_profiles')->where('game_key', self::GAME_KEY)->lockForUpdate()->first();
 
             $versionNo = ((int) DB::table('game_rtp_versions')->where('profile_id', $profile->id)->max('version_no')) + 1;
+            $engineVersion = (string) ($mathConfig['engine_version'] ?? 'unbound');
             $snapshot = [
                 'game_key' => self::GAME_KEY,
                 'target_rtp_bps' => $targetBps,
                 'mode' => 'simulation',
                 'math_config' => $mathConfig,
-                'engine_version' => 'unbound',
+                'engine_version' => $engineVersion,
             ];
             $versionId = DB::table('game_rtp_versions')->insertGetId([
                 'profile_id' => $profile->id,
@@ -46,7 +47,7 @@ class GameRtpGovernanceService
                 'mode' => 'simulation',
                 'status' => 'draft',
                 'math_config' => json_encode($mathConfig, JSON_THROW_ON_ERROR),
-                'engine_version' => 'unbound',
+                'engine_version' => $engineVersion,
                 'created_by' => $actorId,
                 'created_at' => now(),
                 'updated_at' => now(),
