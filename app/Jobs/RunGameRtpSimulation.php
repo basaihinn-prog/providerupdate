@@ -16,10 +16,10 @@ class RunGameRtpSimulation implements ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
-    public int $tries = 1;
-    public int $timeout = 3600;
-    public bool $failOnTimeout = true;
-    public bool $afterCommit = true;
+    public $tries = 1;
+    public $timeout = 3600;
+    public $failOnTimeout = true;
+    public $afterCommit = true;
 
     public function __construct(public readonly string $runUuid)
     {
