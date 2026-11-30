@@ -113,7 +113,9 @@ class GameRtpGovernanceService
                 ->where('status', 'completed')
                 ->first();
 
-            if (!$simulation || !$simulation->result_hash\n                || !hash_equals((string) $version->config_hash, (string) $simulation->config_hash)\n                || !hash_equals((string) $version->config_hash, $this->calculateVersionHash($version))) {
+            if (!$simulation || !$simulation->result_hash
+                || !hash_equals((string) $version->config_hash, (string) $simulation->config_hash)
+                || !hash_equals((string) $version->config_hash, $this->calculateVersionHash($version))) {
                 throw new RuntimeException('A completed simulation for this exact configuration is required.');
             }
 
@@ -165,6 +167,12 @@ class GameRtpGovernanceService
             if (!$version || $version->status !== 'submitted' || !$version->config_hash) {
                 throw new RuntimeException('Only a submitted, hashed version can be simulated.');
             }
+            if (!hash_equals((string) $version->config_hash, $this->calculateVersionHash($version))) {
+                throw new RuntimeException('Version data changed after submission; create a new version.');
+            }
+            if (!hash_equals((string) $version->engine_version, $engineVersion)) {
+                throw new RuntimeException('Requested engine version does not match the submitted version.');
+            }
 
             $runUuid = (string) Str::uuid();
             $id = DB::table('game_rtp_simulations')->insertGetId([
@@ -202,8 +210,10 @@ class GameRtpGovernanceService
                 throw new RuntimeException('Simulation run not found or already finalized.');
             }
             $version = DB::table('game_rtp_versions')->where('id', $run->version_id)->first();
-            if (!$version || !hash_equals((string) $version->config_hash, (string) $run->config_hash)) {
-                throw new RuntimeException('Simulation configuration hash mismatch.');
+            if (!$version || !hash_equals((string) $version->config_hash, (string) $run->config_hash)
+                || !hash_equals((string) $version->config_hash, $this->calculateVersionHash($version))
+                || !hash_equals((string) $version->engine_version, (string) $run->engine_version)) {
+                throw new RuntimeException('Simulation configuration or engine version mismatch.');
             }
 
             $completedSpins = (int) ($metrics['completed_spins'] ?? 0);
@@ -277,6 +287,7 @@ class GameRtpGovernanceService
         $previous = DB::table('game_rtp_audit_events')->where('game_key', $gameKey)->orderByDesc('id')->lockForUpdate()->first();
         $previousHash = $previous?->event_hash;
         $eventUuid = (string) Str::uuid();
+        $createdAt = now()->format('Y-m-d H:i:s');
         $canonical = json_encode([
             'event_uuid' => $eventUuid,
             'game_key' => $gameKey,
@@ -285,6 +296,7 @@ class GameRtpGovernanceService
             'event_type' => $eventType,
             'event_payload' => $payload,
             'previous_hash' => $previousHash,
+            'created_at' => $createdAt,
         ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
         $eventHash = hash('sha256', $canonical);
 
@@ -297,7 +309,7 @@ class GameRtpGovernanceService
             'event_payload' => json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
             'previous_hash' => $previousHash,
             'event_hash' => $eventHash,
-            'created_at' => now(),
+            'created_at' => $createdAt,
         ]);
     }
 
@@ -315,6 +327,7 @@ class GameRtpGovernanceService
                 'event_type' => $event->event_type,
                 'event_payload' => $payload,
                 'previous_hash' => $previousHash,
+                'created_at' => \Illuminate\Support\Carbon::parse($event->created_at)->format('Y-m-d H:i:s'),
             ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
             $expected = hash('sha256', $canonical);
             if ($event->previous_hash !== $previousHash || !hash_equals($expected, $event->event_hash)) {
